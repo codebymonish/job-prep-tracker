@@ -1,80 +1,101 @@
 import { Component, inject } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
-import { NgIf } from '@angular/common';
 
 @Component({
   selector: 'app-forgot-password',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink, NgIf],
+  imports: [CommonModule, FormsModule, RouterLink],
   template: `
-    <div class="auth-container">
-      <h1>Forgot Password</h1>
-      
-      <p class="description">Enter your email address and we'll send you a link to reset your password.</p>
-      
-      <form *ngIf="!isSuccess" [formGroup]="forgotForm" (ngSubmit)="onSubmit()">
-        <div class="form-group">
-          <label for="email">Email</label>
-          <input id="email" type="email" formControlName="email" aria-required="true" />
+    <main id="login" class="login">
+      <section class="login-brand">
+        <div class="brand">
+          <span class="logo">
+            <svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>
+            </svg>
+          </span>
+          <span>Trackify</span>
         </div>
+        <h2>Calm, clear tracking for every application.</h2>
+        <p>Track jobs from LinkedIn, Naukri, Indeed and referrals in one place. Move each one through your pipeline and never miss a follow-up.</p>
+      </section>
 
-        <div *ngIf="errorMessage" class="error-message" role="alert">
-          {{ errorMessage }}
+      <section class="login-form">
+        <div class="login-card">
+          <h1>Forgot password</h1>
+          <p class="sub">Enter your email or mobile number to receive a reset link.</p>
+
+          <ng-container *ngIf="!isSuccess">
+            <div class="field">
+              <label for="fEmail">Email or Mobile Number</label>
+              <input id="fEmail"
+                     [(ngModel)]="identifier"
+                     type="text"
+                     autocomplete="username"
+                     placeholder="you@example.com or +1234567890"
+                     (keydown.enter)="onSubmit()">
+              <span class="err">{{ emailError }}</span>
+            </div>
+
+            <div class="auth-msg" *ngIf="errorMessage">{{ errorMessage }}</div>
+
+            <button class="btn btn-primary block" (click)="onSubmit()" [disabled]="isLoading">
+              {{ isLoading ? 'Sending...' : 'Send reset link' }}
+            </button>
+          </ng-container>
+
+          <div *ngIf="isSuccess" class="card panel" style="background:var(--accent-soft);border-color:var(--accent);margin-bottom:1rem;">
+            <p style="margin:0 0 0.5rem 0;font-weight:600;color:var(--accent);">Check your inbox</p>
+            <p style="margin:0;font-size:0.875rem;color:var(--text);">
+              If an account with that email exists, a password reset link has been sent. Check Mailpit at port 8025 if running locally.
+            </p>
+          </div>
+
+          <div class="auth-links" style="margin-top:1.25rem;">
+            <button class="link" routerLink="/auth/login">Back to Log in</button>
+          </div>
         </div>
-
-        <button type="submit" [disabled]="forgotForm.invalid || isLoading">
-          {{ isLoading ? 'Sending...' : 'Send Reset Link' }}
-        </button>
-      </form>
-      
-      <div *ngIf="isSuccess" class="success-message" role="status">
-        If an account with that email exists, a reset link has been sent.
-      </div>
-
-      <div class="auth-links">
-        <a routerLink="/auth/login">Back to Log In</a>
-      </div>
-    </div>
+      </section>
+    </main>
   `
 })
 export class ForgotPasswordComponent {
-  private fb = inject(FormBuilder);
   private authService = inject(AuthService);
 
-  forgotForm = this.fb.group({
-    email: ['', [Validators.required, Validators.email]]
-  });
-
+  identifier = '';
+  emailError = '';
+  errorMessage = '';
   isLoading = false;
   isSuccess = false;
-  errorMessage = '';
 
-  onSubmit() {
-    if (this.forgotForm.invalid) return;
+  onSubmit(): void {
+    this.emailError = '';
+    this.errorMessage = '';
+
+    const id = this.identifier.trim();
+    if (!id) {
+      this.emailError = 'Please enter your email or mobile number';
+      return;
+    }
 
     this.isLoading = true;
-    this.errorMessage = '';
-    
-    const { email } = this.forgotForm.value;
-    
-    this.authService.requestPasswordReset(email!).subscribe({
+
+    this.authService.requestPasswordReset(id).subscribe({
       next: () => {
         this.isLoading = false;
         this.isSuccess = true;
       },
       error: (err) => {
         this.isLoading = false;
-        // Check for specific error status if needed
         if (err.status === 429) {
           this.errorMessage = 'Too many requests. Please try again later.';
         } else if (err.status >= 500) {
-          this.errorMessage = 'Service unavailable. Please try again later.';
-        } else if (err.status === 0) {
-          this.errorMessage = 'Network error. Please check your connection.';
+          this.errorMessage = 'Service temporarily unavailable. Please try again later.';
         } else {
-          // Anti-enumeration: For 400/404, we don't disclose account existence
+          // Anti-enumeration: treat as success
           this.isSuccess = true;
         }
       }
