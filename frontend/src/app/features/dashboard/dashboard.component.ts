@@ -1,282 +1,299 @@
-﻿import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
-import { ApplicationService } from '../../core/services/application.service';
-import { AuthStateService } from '../../core/services/auth-state.service';
-import { ApplicationStats } from '../../core/models/application.model';
-
-interface StatCard {
-  label: string;
-  key: keyof ApplicationStats;
-  colorClass: string;
-  icon: string;
-}
+import { Router, RouterModule } from '@angular/router';
+import { DashboardService } from '../../core/services/dashboard.service';
+import { AuthService } from '../../core/services/auth.service';
+import { DashboardResponse, DashboardFollowUpItem, DashboardNeedsAttentionItem, DashboardRecentActivityItem, DashboardDayChartItem } from '../../core/models/dashboard.model';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterModule],
   template: `
-    <div class="dashboard-container">
-      <header class="dashboard-header">
+    <div class="page" id="page-dashboard">
+      
+      <!-- Page Header -->
+      <header class="page-head">
         <div>
-          <h1 class="greeting">{{ greeting }}, {{ firstName }}!</h1>
-          <p class="subtitle">Here's your job search pipeline at a glance.</p>
+          <h1 id="greet">{{ greeting }}<span *ngIf="userName">, {{ userName }}</span></h1>
+          <p class="sub">Here's what needs your attention today.</p>
         </div>
-        <button id="dashboard-new-app-btn" class="btn-primary" (click)="goToNew()">
-          + New Application
-        </button>
+        <div class="head-actions">
+          <button id="dashboard-new-app-btn" class="btn btn-primary desk-only" data-tour="new" (click)="openNewApp()">
+            <svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            New application
+          </button>
+        </div>
       </header>
 
       <!-- Skeleton loading -->
-      <div *ngIf="isLoading" class="stats-grid">
-        <div *ngFor="let i of [1,2,3,4,5,6]" class="stat-card skeleton-card">
-          <div class="skeleton-value"></div>
-          <div class="skeleton-label"></div>
-        </div>
+      <div *ngIf="isLoading" style="display:flex;flex-direction:column;gap:1rem;">
+        <div class="skel" style="height:100px;border-radius:12px;"></div>
+        <div class="skel" style="height:160px;border-radius:12px;"></div>
       </div>
 
-      <!-- Error state -->
-      <div *ngIf="!isLoading && errorMessage" class="error-banner" role="alert">
-        <p>{{ errorMessage }}</p>
-        <button class="btn-retry" (click)="loadStats()">Retry</button>
+      <!-- Error banner -->
+      <div *ngIf="!isLoading && errorMessage" class="card panel" style="border-left:4px solid var(--rejected);margin-bottom:1.5rem;display:flex;justify-content:space-between;align-items:center;">
+        <span>{{ errorMessage }}</span>
+        <button class="btn" (click)="loadDashboard()">Retry</button>
       </div>
 
-      <!-- Stats grid -->
-      <div *ngIf="!isLoading && !errorMessage && stats" class="stats-grid">
-        <div
-          *ngFor="let card of statCards"
-          class="stat-card"
-          [class]="'stat-card--' + card.colorClass"
-          (click)="navigateToFilter(card.key)"
-          [class.clickable]="card.key !== 'total'">
-          <div class="stat-icon">{{ card.icon }}</div>
-          <div class="stat-value">{{ stats[card.key] }}</div>
-          <div class="stat-label">{{ card.label }}</div>
+      <div *ngIf="!isLoading && !errorMessage">
+        
+        <!-- First-Run Card (When 0 applications) -->
+        <div *ngIf="dashboard?.total === 0" class="card panel first-run" style="margin-bottom:1.5rem;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 10%,var(--surface)),var(--surface));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--border));">
+          <h2>Welcome to Trackify</h2>
+          <p class="sub" style="margin-top:0.5rem;">Let's track your first application. It takes about a minute.</p>
+          <ol class="guide-steps">
+            <li><b>Add a job.</b> Click New application, or the + button on your phone. Enter the company and role.</li>
+            <li><b>Paste the job description.</b> Copy the posting. It stays saved even after the posting is taken down.</li>
+            <li><b>Choose where you applied.</b> Pick LinkedIn, Naukri or another source, and the date you applied.</li>
+            <li><b>Move it along.</b> Change status to Interviewing, Offer, Rejected or Withdrawn as things change.</li>
+          </ol>
+          <div class="guide-actions">
+            <button class="btn btn-primary" (click)="openNewApp()">
+              <svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              Add my first application
+            </button>
+            <button class="btn" (click)="startTour()">Take 1-minute tour</button>
+          </div>
         </div>
+
+        <!-- Top row: Follow-up & Needs Attention (matches prototype layout) -->
+        <div class="dash-grid top" style="margin-bottom:1rem;">
+          
+          <!-- Follow-ups Due -->
+          <div class="card panel">
+            <h3 class="section-title">Follow up</h3>
+            <div *ngIf="followUps.length === 0" class="muted" style="font-size:0.875rem;padding:0.5rem 0;">
+              No follow-ups due. You're caught up!
+            </div>
+            <div *ngFor="let item of followUps; let i = index" class="row" [style.--i]="i" (click)="goToApp(item.id)">
+              <div>
+                <div class="row-title">{{ item.company }}</div>
+                <div class="row-sub">{{ item.roleTitle }}</div>
+              </div>
+              <div class="row-note warn">{{ item.followUpDate | date:'MMM d' }}</div>
+            </div>
+          </div>
+
+          <!-- Needs Attention -->
+          <div class="card panel">
+            <h3 class="section-title">Needs attention</h3>
+            <div *ngIf="needsAttention.length === 0" class="muted" style="font-size:0.875rem;padding:0.5rem 0;">
+              No applications quiet for 14+ days.
+            </div>
+            <div *ngFor="let item of needsAttention; let i = index" class="row" [style.--i]="i" (click)="goToApp(item.id)">
+              <div>
+                <div class="row-title">{{ item.company }}</div>
+                <div class="row-sub">{{ item.roleTitle }}</div>
+              </div>
+              <div class="row-note">{{ item.daysQuiet }}d quiet</div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Stat Tiles -->
+        <div class="tiles">
+          <div class="card tile s-applied" [style.--i]="0" (click)="filterApps('APPLIED')">
+            <div class="tl-top"><span class="dot"></span><span class="lbl">Applied</span></div>
+            <div class="num">{{ dashboard?.applied || 0 }}</div>
+          </div>
+          <div class="card tile s-interviewing" [style.--i]="1" (click)="filterApps('INTERVIEWING')">
+            <div class="tl-top"><span class="dot"></span><span class="lbl">Interviewing</span></div>
+            <div class="num">{{ dashboard?.interviewing || 0 }}</div>
+          </div>
+          <div class="card tile s-offer" [style.--i]="2" (click)="filterApps('OFFER')">
+            <div class="tl-top"><span class="dot"></span><span class="lbl">Offers</span></div>
+            <div class="num">{{ dashboard?.offers || 0 }}</div>
+          </div>
+          <div class="card tile s-rejected" [style.--i]="3" (click)="filterApps('REJECTED')">
+            <div class="tl-top"><span class="dot"></span><span class="lbl">Rejected</span></div>
+            <div class="num">{{ dashboard?.rejected || 0 }}</div>
+          </div>
+          <div class="card tile s-withdrawn" [style.--i]="4" (click)="filterApps('WITHDRAWN')">
+            <div class="tl-top"><span class="dot"></span><span class="lbl">Withdrawn</span></div>
+            <div class="num">{{ dashboard?.withdrawn || 0 }}</div>
+          </div>
+          <div class="card tile t-active" [style.--i]="5" (click)="filterApps('ALL')">
+            <div class="tl-top"><span class="dot" style="--c:var(--text-2)"></span><span class="lbl">Total</span></div>
+            <div class="num" style="--c:var(--text)">{{ dashboard?.total || 0 }}</div>
+          </div>
+        </div>
+
+        <!-- Pipeline Stack -->
+        <div *ngIf="(dashboard?.total || 0) > 0" class="card panel mt">
+          <h3 class="section-title">Pipeline</h3>
+          <div class="stack">
+            <button *ngIf="(dashboard?.applied || 0) > 0" class="s-applied" [style.flex]="dashboard!.applied" (click)="filterApps('APPLIED')" title="Applied: {{dashboard!.applied}}"></button>
+            <button *ngIf="(dashboard?.interviewing || 0) > 0" class="s-interviewing" [style.flex]="dashboard!.interviewing" (click)="filterApps('INTERVIEWING')" title="Interviewing: {{dashboard!.interviewing}}"></button>
+            <button *ngIf="(dashboard?.offers || 0) > 0" class="s-offer" [style.flex]="dashboard!.offers" (click)="filterApps('OFFER')" title="Offers: {{dashboard!.offers}}"></button>
+            <button *ngIf="(dashboard?.rejected || 0) > 0" class="s-rejected" [style.flex]="dashboard!.rejected" (click)="filterApps('REJECTED')" title="Rejected: {{dashboard!.rejected}}"></button>
+            <button *ngIf="(dashboard?.withdrawn || 0) > 0" class="s-withdrawn" [style.flex]="dashboard!.withdrawn" (click)="filterApps('WITHDRAWN')" title="Withdrawn: {{dashboard!.withdrawn}}"></button>
+          </div>
+          <div class="legend">
+            <button class="s-applied" (click)="filterApps('APPLIED')"><span class="dot"></span>Applied <b>{{ dashboard?.applied || 0 }}</b></button>
+            <button class="s-interviewing" (click)="filterApps('INTERVIEWING')"><span class="dot"></span>Interviewing <b>{{ dashboard?.interviewing || 0 }}</b></button>
+            <button *ngIf="(dashboard?.offers || 0) > 0" class="s-offer" (click)="filterApps('OFFER')"><span class="dot"></span>Offers <b>{{ dashboard?.offers || 0 }}</b></button>
+            <button *ngIf="(dashboard?.rejected || 0) > 0" class="s-rejected" (click)="filterApps('REJECTED')"><span class="dot"></span>Rejected <b>{{ dashboard?.rejected || 0 }}</b></button>
+          </div>
+        </div>
+
+        <!-- Bottom row: 7-day bars & Recent activity -->
+        <div class="dash-grid" style="margin-top:1rem;">
+
+          <!-- 7-Day Activity Chart -->
+          <div class="card panel">
+            <h3 class="section-title">Last 7 days</h3>
+            <div class="rate">
+              <b>{{ totalLast7 }}</b>
+              <span class="muted">updates this week</span>
+            </div>
+            <div class="bars">
+              <div *ngFor="let day of chartDays" class="b">
+                <i [style.height]="getBarHeight(day.count)" [title]="day.count + ' on ' + day.date"></i>
+              </div>
+            </div>
+            <div class="bar-labels">
+              <span *ngFor="let day of chartDays">
+                {{ day.dayOfWeek }}<br><b *ngIf="day.count > 0">{{ day.count }}</b>
+              </span>
+            </div>
+          </div>
+
+          <!-- Recent Activity -->
+          <div class="card panel">
+            <h3 class="section-title">Recent activity</h3>
+            <div *ngIf="recentActivity.length === 0" class="muted" style="font-size:0.875rem;padding:0.5rem 0;">
+              No recent activity yet.
+            </div>
+            <div *ngFor="let act of recentActivity; let i = index" class="act" [style.--i]="i" [class]="'s-' + act.toStatus.toLowerCase()">
+              <span class="dot"></span>
+              <div class="grow">
+                <div style="font-size:0.875rem;font-weight:600;">{{ act.company }}</div>
+                <div class="muted" style="font-size:0.8125rem;">→ {{ act.toStatus | titlecase }}</div>
+              </div>
+              <div class="muted" style="font-size:0.75rem;white-space:nowrap;">{{ act.changedAt | date:'MMM d' }}</div>
+            </div>
+          </div>
+
+        </div>
+
       </div>
 
-      <!-- Quick links -->
-      <section *ngIf="!isLoading && !errorMessage" class="quick-links">
-        <h2>Quick Actions</h2>
-        <div class="actions-row">
-          <button id="view-all-btn" class="action-card" (click)="goToApplications()">
-            <span class="action-icon">&#x1F4CB;</span>
-            <span class="action-label">View All Applications</span>
-          </button>
-          <button id="track-new-btn" class="action-card" (click)="goToNew()">
-            <span class="action-icon">&#x2795;</span>
-            <span class="action-label">Track New Application</span>
-          </button>
-        </div>
-      </section>
     </div>
-  `,
-  styles: [`
-        .dashboard-container {
-      font-family: 'Inter', sans-serif;
-      max-width: 1100px;
-      margin: 0 auto;
-      padding: 2.5rem 2rem;
-    }
-    .dashboard-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      margin-bottom: 2.5rem;
-      flex-wrap: wrap;
-      gap: 1rem;
-    }
-    .greeting {
-      font-size: 1.8rem;
-      font-weight: 700;
-      color: #1a1f35;
-      margin: 0 0 0.25rem;
-    }
-    .subtitle {
-      color: #6b7280;
-      margin: 0;
-      font-size: 0.95rem;
-    }
-    .btn-primary {
-      padding: 0.6rem 1.25rem;
-      background: linear-gradient(135deg, #6366f1, #8b5cf6);
-      color: white;
-      border: none;
-      border-radius: 8px;
-      font-weight: 600;
-      font-size: 0.9rem;
-      cursor: pointer;
-      transition: opacity 0.15s, transform 0.1s;
-      white-space: nowrap;
-    }
-    .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
-
-    /* Stats grid */
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-      gap: 1.25rem;
-      margin-bottom: 2.5rem;
-    }
-    .stat-card {
-      background: white;
-      border-radius: 12px;
-      padding: 1.5rem 1.25rem;
-      box-shadow: 0 1px 8px rgba(0,0,0,0.06);
-      display: flex;
-      flex-direction: column;
-      gap: 0.4rem;
-      border: 1px solid #e5e7eb;
-      transition: transform 0.15s, box-shadow 0.15s;
-    }
-    .stat-card.clickable { cursor: pointer; }
-    .stat-card.clickable:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 4px 16px rgba(0,0,0,0.1);
-    }
-    .stat-icon { font-size: 1.5rem; margin-bottom: 0.25rem; }
-    .stat-value { font-size: 2rem; font-weight: 700; color: #111827; line-height: 1; }
-    .stat-label { font-size: 0.8rem; font-weight: 500; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; }
-
-    /* Color variants */
-    .stat-card--indigo { border-top: 3px solid #6366f1; }
-    .stat-card--indigo .stat-value { color: #4f46e5; }
-    .stat-card--blue { border-top: 3px solid #3b82f6; }
-    .stat-card--blue .stat-value { color: #2563eb; }
-    .stat-card--amber { border-top: 3px solid #f59e0b; }
-    .stat-card--amber .stat-value { color: #d97706; }
-    .stat-card--green { border-top: 3px solid #10b981; }
-    .stat-card--green .stat-value { color: #059669; }
-    .stat-card--red { border-top: 3px solid #ef4444; }
-    .stat-card--red .stat-value { color: #dc2626; }
-    .stat-card--slate { border-top: 3px solid #94a3b8; }
-    .stat-card--slate .stat-value { color: #64748b; }
-
-    /* Skeleton */
-    .skeleton-card { animation: pulse 1.5s ease-in-out infinite; }
-    .skeleton-value { width: 50px; height: 36px; background: #e5e7eb; border-radius: 4px; margin-bottom: 0.5rem; }
-    .skeleton-label { width: 80px; height: 12px; background: #e5e7eb; border-radius: 4px; }
-    @keyframes pulse { 0%,100% { opacity: 0.7; } 50% { opacity: 1; } }
-
-    /* Error */
-    .error-banner {
-      background: #fef2f2;
-      border: 1px solid #fecaca;
-      border-radius: 8px;
-      padding: 1rem 1.25rem;
-      color: #991b1b;
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-      margin-bottom: 2rem;
-    }
-    .error-banner p { margin: 0; flex: 1; }
-    .btn-retry {
-      padding: 0.35rem 0.75rem;
-      background: white;
-      border: 1px solid #fca5a5;
-      color: #dc2626;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 0.85rem;
-    }
-
-    /* Quick actions */
-    .quick-links h2 {
-      font-size: 1rem;
-      font-weight: 600;
-      color: #374151;
-      margin: 0 0 1rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-    .actions-row {
-      display: flex;
-      gap: 1rem;
-      flex-wrap: wrap;
-    }
-    .action-card {
-      display: flex;
-      align-items: center;
-      gap: 0.65rem;
-      padding: 0.85rem 1.25rem;
-      background: white;
-      border: 1px solid #e5e7eb;
-      border-radius: 10px;
-      cursor: pointer;
-      transition: background 0.15s, box-shadow 0.15s;
-      font-size: 0.9rem;
-      font-weight: 500;
-      color: #374151;
-    }
-    .action-card:hover { background: #f9fafb; box-shadow: 0 2px 8px rgba(0,0,0,0.07); }
-    .action-icon { font-size: 1.2rem; }
-  `]
+  `
 })
-export class DashboardComponent implements OnInit {
-  private service = inject(ApplicationService);
-  private authState = inject(AuthStateService);
+export class DashboardComponent implements OnInit, OnDestroy {
+  private dashboardService = inject(DashboardService);
+  private authService = inject(AuthService);
   private router = inject(Router);
 
-  stats: ApplicationStats | null = null;
   isLoading = true;
   errorMessage = '';
+  dashboard: DashboardResponse | null = null;
+  userName = '';
+  greeting = 'Good morning';
 
-  readonly statCards: StatCard[] = [
-    { label: 'Total',        key: 'total',        colorClass: 'indigo', icon: '\u{1F4CA}' },
-    { label: 'Applied',      key: 'applied',      colorClass: 'blue',   icon: '\u{1F4E4}' },
-    { label: 'Interviewing', key: 'interviewing', colorClass: 'amber',  icon: '\u{1F4AC}' },
-    { label: 'Offer',        key: 'offer',        colorClass: 'green',  icon: '\u{1F389}' },
-    { label: 'Rejected',     key: 'rejected',     colorClass: 'red',    icon: '\u{274C}' },
-    { label: 'Withdrawn',    key: 'withdrawn',    colorClass: 'slate',  icon: '\u{23F8}' },
-  ];
-
-  get greeting(): string {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
+  private appUpdatedListener = () => this.loadDashboard();
+  private appCreatedListener = () => this.loadDashboard();
+  get followUps(): DashboardFollowUpItem[] {
+    return this.dashboard?.followUps || [];
   }
 
-  get firstName(): string {
-    const email = this.authState.snapshot.user?.email ?? '';
-    return email.split('@')[0] || 'there';
+  get needsAttention(): DashboardNeedsAttentionItem[] {
+    return this.dashboard?.needsAttention || [];
+  }
+
+  get recentActivity(): DashboardRecentActivityItem[] {
+    return this.dashboard?.recentActivity || [];
+  }
+
+  get chartDays(): DashboardDayChartItem[] {
+    return this.dashboard?.last7DaysChart || [];
+  }
+
+  get totalLast7(): number {
+    return (this.dashboard?.last7DaysChart || []).reduce((sum, d) => sum + d.count, 0);
   }
 
   ngOnInit(): void {
-    this.loadStats();
+    this.calculateGreeting();
+    this.loadUserProfile();
+    this.loadDashboard();
+    window.addEventListener('trackify:application-updated', this.appUpdatedListener);
+    window.addEventListener('trackify:application-created', this.appCreatedListener);
   }
 
-  loadStats(): void {
+  ngOnDestroy(): void {
+    window.removeEventListener('trackify:application-updated', this.appUpdatedListener);
+    window.removeEventListener('trackify:application-created', this.appCreatedListener);
+  }
+
+  calculateGreeting(): void {
+    const hour = new Date().getHours();
+    if (hour < 12) {
+      this.greeting = 'Good morning';
+    } else if (hour < 17) {
+      this.greeting = 'Good afternoon';
+    } else {
+      this.greeting = 'Good evening';
+    }
+  }
+
+  loadUserProfile(): void {
+    this.authService.getMe().subscribe({
+      next: (me) => {
+        this.userName = me.name ? me.name.split(' ')[0] : '';
+        if (!me.tourCompleted) {
+          // Trigger welcome tour on first sign-in
+          setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('trackify:start-tour'));
+          }, 600);
+        }
+      },
+      error: () => {}
+    });
+  }
+
+  loadDashboard(): void {
     this.isLoading = true;
     this.errorMessage = '';
-    this.service.getStats().subscribe({
-      next: (stats) => {
-        this.stats = stats;
+    this.dashboardService.getDashboard().subscribe({
+      next: (data) => {
         this.isLoading = false;
+        this.dashboard = data;
       },
       error: () => {
-        this.errorMessage = 'Failed to load dashboard stats. Please try again.';
         this.isLoading = false;
+        this.errorMessage = 'Failed to load dashboard metrics. Please try again.';
       }
     });
   }
 
-  navigateToFilter(key: keyof ApplicationStats): void {
-    if (key === 'total') {
-      this.router.navigate(['/applications']);
-    } else {
-      this.router.navigate(['/applications'], { queryParams: { status: key.toUpperCase() } });
-    }
+  getBarHeight(count: number): string {
+    if (!count || count === 0) return '4px';
+    const max = Math.max(...(this.dashboard?.last7DaysChart?.map(d => d.count) || [1]));
+    const pct = Math.min(100, Math.max(12, Math.round((count / max) * 100)));
+    return `${pct}%`;
   }
 
-  goToApplications(): void {
-    this.router.navigate(['/applications']);
+  filterApps(status: string): void {
+    this.router.navigate(['/applications'], { queryParams: { status } });
   }
 
-  goToNew(): void {
-    this.router.navigate(['/applications/new']);
+  goToApp(id: string): void {
+    this.router.navigate(['/applications'], { queryParams: { open: id } });
+  }
+
+  openNewApp(): void {
+    window.dispatchEvent(new CustomEvent('trackify:new-app'));
+  }
+
+  startTour(): void {
+    window.dispatchEvent(new CustomEvent('trackify:start-tour'));
   }
 }
-
