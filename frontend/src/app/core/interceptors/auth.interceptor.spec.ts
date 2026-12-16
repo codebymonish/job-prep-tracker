@@ -71,7 +71,7 @@ describe('Auth Interceptor & Single-Flight Refresh', () => {
     req2.flush({}, { status: 401, statusText: 'Unauthorized' });
 
     // 5. Verify exactly ONE underlying /auth/refresh HTTP request exists.
-    const refreshReq = httpMock.expectOne('http://localhost:8080/api/v1/auth/refresh');
+    const refreshReq = httpMock.expectOne('http://localhost:8081/api/v1/auth/refresh');
     expect(refreshReq.request.method).toEqual('POST');
     
     // 6. Complete that one refresh request with a new access token.
@@ -93,7 +93,7 @@ describe('Auth Interceptor & Single-Flight Refresh', () => {
     tick();
 
     // 9. Verify no second /auth/refresh request occurs.
-    httpMock.expectNone('http://localhost:8080/api/v1/auth/refresh');
+    httpMock.expectNone('http://localhost:8081/api/v1/auth/refresh');
     expect(authService.refresh).toHaveBeenCalledTimes(1);
     expect(r1Success).toBeTrue();
     expect(r2Success).toBeTrue();
@@ -106,18 +106,18 @@ describe('Auth Interceptor & Single-Flight Refresh', () => {
     spyOn(authService, 'refresh').and.callThrough();
     
     let errorStatus = 0;
-    http.post('http://localhost:8080/api/v1/auth/refresh', {}).subscribe({
+    http.post('http://localhost:8081/api/v1/auth/refresh', {}).subscribe({
       error: (err) => { errorStatus = err.status; }
     });
 
-    const refreshReq = httpMock.expectOne('http://localhost:8080/api/v1/auth/refresh');
+    const refreshReq = httpMock.expectOne('http://localhost:8081/api/v1/auth/refresh');
     refreshReq.flush({}, { status: 401, statusText: 'Unauthorized' });
     
     tick();
 
     expect(errorStatus).toEqual(401);
     expect(authService.refresh).not.toHaveBeenCalled();
-    httpMock.expectNone('http://localhost:8080/api/v1/auth/refresh');
+    httpMock.expectNone('http://localhost:8081/api/v1/auth/refresh');
   }));
 
   it('Logout fires while refresh in flight - throws error and does not retry', fakeAsync(() => {
@@ -134,7 +134,7 @@ describe('Auth Interceptor & Single-Flight Refresh', () => {
     const req = httpMock.expectOne('/api/protected/3');
     req.flush({}, { status: 401, statusText: 'Unauthorized' });
     
-    const refreshReq = httpMock.expectOne('http://localhost:8080/api/v1/auth/refresh');
+    const refreshReq = httpMock.expectOne('http://localhost:8081/api/v1/auth/refresh');
     
     // Logout is called BEFORE refresh completes
     authState.setUnauthenticated();

@@ -19,10 +19,10 @@ Cypress.Commands.add('getMailpitMessageBody', (id: string) => {
 
 Cypress.Commands.add('extractVerificationToken', (body: string) => {
   const lines = body.split('\n');
-  const urlLine = lines.find(l => l.includes('localhost:4200/auth/verify?token='));
+  const urlLine = lines.find(l => l.includes('localhost:4201/auth/verify?token='));
   if (!urlLine) throw new Error('Verification URL not found in email body');
   const url = new URL(urlLine.trim());
-  expect(url.origin).to.eq('http://localhost:4200');
+  expect(url.origin).to.eq('http://localhost:4201');
   expect(url.pathname).to.eq('/auth/verify');
   const token = url.searchParams.get('token');
   expect(token).to.be.a('string').and.to.have.length.greaterThan(0);
