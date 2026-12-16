@@ -1,5 +1,13 @@
-export type ApplicationStatus =
+﻿export type ApplicationStatus =
   'APPLIED' | 'INTERVIEWING' | 'OFFER' | 'REJECTED' | 'WITHDRAWN';
+
+export interface ApplicationStatusHistory {
+  id?: string;
+  applicationId?: string;
+  fromStatus: ApplicationStatus;
+  toStatus: ApplicationStatus;
+  changedAt: string;
+}
 
 export interface ApplicationSummary {
   id: string;
@@ -7,13 +15,20 @@ export interface ApplicationSummary {
   roleTitle: string;
   status: ApplicationStatus;
   appliedDate: string;
+  source?: string;
+  followUpDate?: string | null;
+  location?: string | null;
+  salary?: string | null;
+  jobLink?: string | null;
+  notes?: string | null;
   version: number;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface ApplicationDetail extends ApplicationSummary {
   jdText: string | null;
-  updatedAt?: string;
+  statusHistory?: ApplicationStatusHistory[];
 }
 
 export interface CreateApplicationRequest {
@@ -21,11 +36,37 @@ export interface CreateApplicationRequest {
   roleTitle: string;
   jdText?: string | null;
   appliedDate?: string | null;
+  source?: string | null;
+  followUpDate?: string | null;
+  location?: string | null;
+  salary?: string | null;
+  jobLink?: string | null;
+  notes?: string | null;
+}
+
+export interface UpdateApplicationRequest {
+  company: string;
+  roleTitle: string;
+  jdText?: string | null;
+  appliedDate?: string | null;
+  source?: string | null;
+  followUpDate?: string | null;
+  location?: string | null;
+  salary?: string | null;
+  jobLink?: string | null;
+  notes?: string | null;
+  version: number;
 }
 
 export interface UpdateStatusRequest {
   status: ApplicationStatus;
   version: number;
+}
+
+export interface DuplicateCheckResponse {
+  duplicate: boolean;
+  existingId?: string;
+  message?: string;
 }
 
 export interface PagedResponse<T> {
