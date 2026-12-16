@@ -1,4 +1,4 @@
-import { inject } from '@angular/core';
+﻿import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { filter, map, take } from 'rxjs/operators';
 import { AuthStateService } from '../services/auth-state.service';
@@ -14,9 +14,8 @@ export const guestGuard: CanActivateFn = () => {
       if (s.status === 'UNAUTHENTICATED') {
         return true;
       }
-      
-      // Already authenticated, redirect away from guest routes
-      return router.createUrlTree(['/applications']);
+      // Redirect authenticated users to /dashboard
+      return router.createUrlTree(['/dashboard']);
     })
   );
 };
